@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body { margin:0; overflow:hidden; }
+
+/* joystick */
+#joyBase {
+  position:absolute; bottom:40px; left:30px;
+  width:100px; height:100px;
+  background:rgba(255,255,255,0.2);
+  border-radius:50%;
+}
+#joyStick {
+  position:absolute;
+  width:50px; height:50px;
+  background:rgba(255,255,255,0.5);
+  border-radius:50%;
+  left:25px; top:25px;
+}
+
+/* shoot */
+#shootBtn {
+  position:absolute;
+  bottom:40px; right:30px;
+  width:70px; height:70px;
+  border-radius:50%;
+  background:red;
+  color:white;
+  text-align:center;
+  line-height:70px;
+}
+
+/* weapon */
+#weaponBtn {
+  position:absolute;
+  bottom:120px; right:30px;
+  width:70px; height:40px;
+  background:#333;
+  color:white;
+  text-align:center;
+}
+
+/* crosshair */
+#crosshair {
+  position:absolute;
+  top:50%; left:50%;
+  width:20px; height:20px;
+  margin-left:-10px; margin-top:-10px;
+  border:2px solid white;
+  border-radius:50%;
+}
+
+/* HP */
+#hp {
+  position:absolute;
+  top:10px; left:10px;
+  color:white;
+}
+</style>
+</head>
+<body>
+
+<div id="hp">HP: 100</div>
+<div id="crosshair"></div>
+
+<div id="joyBase"><div id="joyStick"></div></div>
+<div id="shootBtn">🔥</div>
+<div id="weaponBtn">Pistol</div>
+
+<audio id="shootSound" src="https://www.soundjay.com/button/sounds/button-16.mp3"></audio>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/examples/js/loaders/GLTFLoader.js"></script>
+
+<script>
+let scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87CEEB);
+
+let camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 1000);
+let renderer = new THREE.WebGLRenderer();
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+let light = new THREE.DirectionalLight(0xffffff,1);
+light.position.set(5,10,5);
+scene.add(light);
+
+// map
+let field = new THREE.Mesh(
+  new THREE.PlaneGeometry(100,60),
+  new THREE.MeshLambertMaterial({color:0x2ecc71})
+);
+field.rotation.x = -Math.PI/2;
+scene.add(field);
+
+// player
+let player, mixer;
+let loader = new THREE.GLTFLoader();
+loader.load(
+  "https://threejs.org/examples/models/gltf/Soldier.glb",
+  (gltf)=>{
+    player = gltf.scene;
+    player.scale.set(2,2,2);
+    scene.add(player);
+
+    mixer = new THREE.AnimationMixer(player);
+    mixer.clipAction(gltf.animations[0]).play();
+  }
+);
+
+// joystick
+let joy={x:0,y:0};
+let stick=document.getElementById("joyStick");
+
+document.getElementById("joyBase").addEventListener("touchmove",(e)=>{
+  let rect=e.target.getBoundingClientRect();
+  let x=e.touches[0].clientX-rect.left-50;
+  let y=e.touches[0].clientY-rect.top-50;
+
+  x=Math.max(-40,Math.min(40,x));
+  y=Math.max(-40,Math.min(40,y));
+
+  stick.style.left=(x+50)+"px";
+  stick.style.top=(y+50)+"px";
+
+  joy.x=x/40;
+  joy.y=y/40;
+});
+
+document.getElementById("joyBase").addEventListener("touchend",()=>{
+  joy.x=0; joy.y=0;
+  stick.style.left="25px";
+  stick.style.top="25px";
+});
+
+// hp
+let hp=100;
+
+// musuh
+let enemies=[];
+function spawnEnemy(){
+  let e=new THREE.Mesh(
+    new THREE.BoxGeometry(2,2,2),
+    new THREE.MeshLambertMaterial({color:0xff0000})
+  );
+  e.position.set(Math.random()*40-20,1,Math.random()*30-15);
+  scene.add(e);
+  enemies.push(e);
+}
+setInterval(spawnEnemy,2000);
+
+// loot
+let loots=[];
+function spawnLoot(){
+  let l=new THREE.Mesh(
+    new THREE.BoxGeometry(1,1,1),
+    new THREE.MeshLambertMaterial({color:0x3498db})
+  );
+  l.position.set(Math.random()*40-20,1,Math.random()*30-15);
+  l.userData.weapon = Math.random()>0.5?"smg":"pistol";
+
+  if(l.userData.weapon==="smg") l.material.color.set(0xff0000);
+
+  scene.add(l);
+  loots.push(l);
+}
+setInterval(spawnLoot,4000);
+
+// weapon
+let weapon="pistol";
+document.getElementById("weaponBtn").onclick=()=>{
+  weapon = weapon==="pistol"?"smg":"pistol";
+  document.getElementById("weaponBtn").innerText=weapon;
+};
+
+// shoot
+let bullets=[];
+function shoot(){
+  document.getElementById("shootSound").play();
+
+  let speed = weapon==="smg"?1:0.5;
+
+  let b=new THREE.Mesh(
+    new THREE.SphereGeometry(0.3),
+    new THREE.MeshBasicMaterial({color:0xffff00})
+  );
+  b.position.copy(camera.position);
+  b.userData.dir=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);
+  b.userData.speed=speed;
+
+  scene.add(b);
+  bullets.push(b);
+}
+document.getElementById("shootBtn").onclick=shoot;
+
+// swipe camera
+let lastX=0;
+document.addEventListener("touchmove",(e)=>{
+  let dx=e.touches[0].clientX-lastX;
+  camera.rotation.y-=dx*0.005;
+  lastX=e.touches[0].clientX;
+});
+
+// loop
+let clock=new THREE.Clock();
+
+function animate(){
+  requestAnimationFrame(animate);
+
+  let delta=clock.getDelta();
+  if(mixer) mixer.update(delta);
+
+  if(player){
+    player.position.x+=joy.x*0.2;
+    player.position.z+=joy.y*0.2;
+  }
+
+  // musuh ngejar
+  enemies.forEach(e=>{
+    if(player){
+      let dir=new THREE.Vector3().subVectors(player.position,e.position).normalize();
+      e.position.add(dir.multiplyScalar(0.05));
+
+      if(e.position.distanceTo(player.position)<1.5){
+        hp-=0.1;
+        document.getElementById("hp").innerText="HP: "+Math.floor(hp);
+      }
+    }
+  });
+
+  // loot ambil
+  loots.forEach((l,i)=>{
+    if(player && player.position.distanceTo(l.position)<2){
+      weapon=l.userData.weapon;
+      document.getElementById("weaponBtn").innerText=weapon;
+      scene.remove(l);
+      loots.splice(i,1);
+    }
+  });
+
+  // mati
+  if(hp<=0){
+    alert("GAME OVER");
+    location.reload();
+  }
+
+  // camera
+  if(player){
+    camera.position.x=player.position.x;
+    camera.position.z=player.position.z+5;
+    camera.lookAt(player.position);
+  }
+
+  // peluru
+  bullets.forEach((b,i)=>{
+    b.position.add(b.userData.dir.clone().multiplyScalar(b.userData.speed));
+
+    enemies.forEach((e,ei)=>{
+      if(b.position.distanceTo(e.position)<1){
+        scene.remove(e);
+        enemies.splice(ei,1);
+      }
+    });
+  });
+
+  renderer.render(scene,camera);
+}
+animate();
+</script>
+
+</body>
+  </html>
